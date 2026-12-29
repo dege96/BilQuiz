@@ -61,7 +61,7 @@ const GameMenu = ({ teams, onSelectGame, onBack, onResetScores }: GameMenuProps)
     <GameShell eyebrow="Steg 2" title="Välj spel" onBack={onBack}>
       <ScoreStrip teams={teams} />
 
-      <div className="grid gap-4">
+      <div className="grid gap-2.5">
         {GAMES.map((game) => {
           const Icon = game.icon;
           return (
@@ -69,13 +69,15 @@ const GameMenu = ({ teams, onSelectGame, onBack, onResetScores }: GameMenuProps)
               key={game.id}
               type="button"
               onClick={() => onSelectGame(game.id)}
-              className={`rounded-[1.6rem] p-5 text-left shadow-[0_8px_0_rgba(0,0,0,0.25)] transition active:translate-y-1 active:shadow-[0_4px_0_rgba(0,0,0,0.25)] ${game.color}`}
+              className={`flex items-center gap-3 rounded-[1.25rem] px-4 py-3 text-left shadow-[0_6px_0_rgba(0,0,0,0.25)] transition active:translate-y-1 active:shadow-[0_3px_0_rgba(0,0,0,0.25)] ${game.color}`}
             >
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15">
-                <Icon className="h-8 w-8" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-black leading-tight">{game.title}</h2>
+                <p className="mt-0.5 text-sm font-bold leading-snug opacity-90">{game.text}</p>
               </div>
-              <h2 className="text-3xl font-black">{game.title}</h2>
-              <p className="mt-1 text-base font-bold opacity-90">{game.text}</p>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                <Icon className="h-6 w-6" />
+              </div>
             </button>
           );
         })}
