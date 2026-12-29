@@ -10,7 +10,7 @@ import {
   type MigCategory,
   type MigQuestion,
 } from "@/data/migCatalog";
-import { isPointRoll, playDiceSound, rollDie } from "@/lib/dice";
+import { CATEGORY_COLORS, categoryChoices, isPointRoll, playDiceSound, rollDie, rollPointDie } from "@/lib/dice";
 import { pauseSpeaking, setSpeechEnabled, speakSwedish, stopSpeaking } from "@/lib/speech";
 import type { Team } from "@/lib/types";
 import { teamColor } from "@/lib/teamColors";
@@ -69,6 +69,7 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
   const [setupError, setSetupError] = useState("");
   const [hasRolled, setHasRolled] = useState(false);
   const [speechPaused, setSpeechPaused] = useState(false);
+  const [diceSettled, setDiceSettled] = useState(false);
 
   const currentPlayer = players[playerIndex];
   const activeCategory = activeCategoryId ? categoryById(activeCategoryId) : undefined;
@@ -127,22 +128,20 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
     if (nextQuestion) setUsedIds((prev) => [...prev, nextQuestion.id]);
     setPhase("question");
     setSpeechPaused(false);
-    const scoring = isPointRoll(pointRoll) ? "Poängfråga!" : "Spela vidare, ingen poäng.";
-    const categoryText = categoryRoll === 6 ? `Valfri kategori: ${category?.spokenName}.` : `Kategori: ${category?.spokenName}.`;
-    announce(`${currentPlayer?.name}. ${categoryText} ${scoring} ${autoSpeak ? nextQuestion?.question ?? "" : ""}`);
+    const scoring = isPointRoll(pointRoll) ? "Poängchans." : "Inga poäng.";
+    announce(`${currentPlayer?.name}. Kategori: ${category?.spokenName}. ${scoring} ${autoSpeak ? nextQuestion?.question ?? "" : ""}`);
   };
 
   const finishRoll = (categoryRoll: number, pointRoll: number) => {
     setCategoryFace(categoryRoll);
     setPointFace(pointRoll);
-    if (categoryRoll === 6) {
-      setPhase("choose");
-      announce(`${currentPlayer?.name} får välja kategori. ${isPointRoll(pointRoll) ? "Poängchans!" : "Spela vidare."}`);
-      return;
-    }
-    const category = categories[categoryRoll - 1];
-    if (!category) return;
-    openQuestion(category.id, categoryRoll, pointRoll);
+    setPhase("choose");
+    const scoring = isPointRoll(pointRoll) ? "Poängchans." : "Inga poäng.";
+    const choices = categoryChoices(categoryRoll)
+      .map((index) => categories[index]?.spokenName)
+      .filter(Boolean)
+      .join(" eller ");
+    announce(`${currentPlayer?.name} väljer kategori. ${choices}. ${scoring}`);
   };
 
   const rollDice = () => {
@@ -150,18 +149,22 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
     playDiceSound();
     setPhase("rolling");
     setHasRolled(true);
+    setDiceSettled(false);
     const categoryRoll = rollDie();
-    const pointRoll = rollDie();
+    const pointRoll = rollPointDie();
     let ticks = 0;
     const timer = window.setInterval(() => {
       setSpinCategory(rollDie());
-      setSpinPoint(rollDie());
+      setSpinPoint(rollPointDie());
       ticks += 1;
       if (ticks >= 8) {
         window.clearInterval(timer);
         setSpinCategory(categoryRoll);
         setSpinPoint(pointRoll);
-        finishRoll(categoryRoll, pointRoll);
+        setCategoryFace(categoryRoll);
+        setPointFace(pointRoll);
+        setDiceSettled(true);
+        window.setTimeout(() => finishRoll(categoryRoll, pointRoll), 1000);
       }
     }, 70);
   };
@@ -340,8 +343,8 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
           </button>
 
           <div className="game-panel text-sm font-bold text-white/80">
-            <p>Kategoritärningen: 1–5 väljer kategori, 6 betyder valfri kategori.</p>
-            <p className="mt-2">Poängtärningen: 4, 5 eller 6 ger poängchans. 1, 2 eller 3 är spela vidare.</p>
+            <p>Kategoritärningen visar två färger. Du väljer en av de två kategorierna. Vit sida betyder valfri kategori.</p>
+            <p className="mt-2">Poängtärningen visar 1 eller är blank. 1 betyder poängchans. Blank betyder inga poäng.</p>
             <p className="mt-2">Rätt svar ger fortsatt tur. Fel svar lämnar turen vidare.</p>
           </div>
 
@@ -394,11 +397,19 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
       {phase === "turn" || phase === "rolling" ? (
         <div className="game-panel flex flex-1 flex-col items-center justify-center text-center">
           <p className="text-sm font-black uppercase tracking-[0.2em] text-[#ffd54a]">
-            {phase === "rolling" ? "Tärningarna rullar" : "Kasta båda tärningarna"}
+            {phase === "rolling" ? (diceSettled ? "Tärningarna har stannat" : "Tärningarna rullar") : "Kasta båda tärningarna"}
           </p>
-          <div className="mt-6 flex gap-4">
-            <DiceFace label="Kategori" value={phase === "rolling" ? spinCategory : hasRolled ? categoryFace : "–"} />
-            <DiceFace label="Poäng" value={phase === "rolling" ? spinPoint : hasRolled ? pointFace : "–"} />
+          <div className="mt-6 flex items-end gap-4">
+            <CategoryDie face={phase === "rolling" || hasRolled ? (phase === "rolling" ? spinCategory : categoryFace) : null} />
+            <PointDie face={phase === "rolling" || hasRolled ? (phase === "rolling" ? spinPoint : pointFace) : null} />
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {categories.map((category, index) => (
+              <span key={category.id} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-xs font-black">
+                <span className="h-3 w-3 rounded-full ring-1 ring-white/40" style={{ background: CATEGORY_COLORS[index] }} />
+                {category.name}
+              </span>
+            ))}
           </div>
           <Button
             onClick={rollDice}
@@ -414,21 +425,31 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
       {phase === "choose" ? (
         <div className="space-y-3">
           <div className="game-panel text-center">
-            <p className="text-sm font-black uppercase tracking-[0.18em] text-[#ffd54a]">Kategoritärningen visar 6</p>
+            <p className="text-sm font-black uppercase tracking-[0.18em] text-[#ffd54a]">
+              {categoryFace === 6 ? "Vit sida" : "Välj en av två kategorier"}
+            </p>
             <h2 className="mt-2 text-3xl font-black">Välj kategori</h2>
-            <p className="mt-2 font-bold text-white/75">{pointChance ? "Poängchans!" : "Spela vidare, ingen poäng."}</p>
+            <p className="mt-2 font-bold text-white/75">{pointChance ? "Poängchans" : "Inga poäng"}</p>
           </div>
-          {categories.map((category, index) => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => openQuestion(category.id, 6, pointFace)}
-              className="flex h-14 w-full items-center justify-between rounded-2xl bg-white/10 px-4 text-left font-black"
-            >
-              <span>{category.name}</span>
-              <span className="text-sm text-white/60">{index + 1}</span>
-            </button>
-          ))}
+          <div className="flex justify-center gap-4">
+            <CategoryDie face={categoryFace} />
+            <PointDie face={pointFace} />
+          </div>
+          {categoryChoices(categoryFace).map((index) => {
+            const category = categories[index];
+            if (!category) return null;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => openQuestion(category.id, categoryFace, pointFace)}
+                className="flex h-14 w-full items-center gap-3 rounded-2xl bg-white/10 px-4 text-left font-black"
+              >
+                <span className="h-6 w-6 rounded-md ring-1 ring-white/50" style={{ background: CATEGORY_COLORS[index] }} />
+                <span>{category.name}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -436,9 +457,7 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
         <div className="flex flex-1 flex-col">
           <div className="mb-3 rounded-2xl bg-white/10 px-4 py-3 text-center">
             <p className="text-lg font-black">{activeCategory.name}</p>
-            <p className="font-bold text-[#ffd54a]">
-              Tärning {categoryFace} och {pointFace}. {pointChance ? "Poängchans!" : "Spela vidare"}
-            </p>
+            <p className="font-bold text-[#ffd54a]">{pointChance ? "Poängchans" : "Inga poäng"}</p>
           </div>
           <div className="game-panel flex flex-1 flex-col justify-center text-center">
             <h2 className="text-3xl font-black leading-tight">{question.question}</h2>
@@ -534,11 +553,35 @@ const MigQuizGame = ({ teams, onHome }: MigQuizGameProps) => {
   );
 };
 
-function DiceFace({ label, value }: { label: string; value: number | string }) {
+function CategoryDie({ face }: { face: number | null }) {
+  const choices = face ? categoryChoices(face) : [];
+  const white = face === 6;
   return (
-    <div className="w-28 rounded-[1.4rem] bg-white px-3 py-4 text-[#2a0f55] shadow-[0_8px_0_rgba(0,0,0,0.25)]">
-      <p className="text-xs font-black uppercase tracking-wide opacity-60">{label}</p>
-      <p className="text-5xl font-black leading-none">{value}</p>
+    <div className="text-center">
+      <p className="mb-2 text-xs font-black uppercase tracking-wide text-white/70">Kategori</p>
+      <div className="relative h-28 w-28 overflow-hidden rounded-[1.4rem] bg-white shadow-[0_8px_0_rgba(0,0,0,0.25)] ring-1 ring-white/40">
+        {face === null ? (
+          <div className="flex h-full items-center justify-center text-5xl font-black text-[#2a0f55]">–</div>
+        ) : white ? (
+          <div className="flex h-full items-center justify-center text-lg font-black text-[#2a0f55]">Valfri</div>
+        ) : (
+          <>
+            <div className="absolute inset-0" style={{ background: CATEGORY_COLORS[choices[0]], clipPath: "polygon(0 0, 100% 0, 0 100%)" }} />
+            <div className="absolute inset-0" style={{ background: CATEGORY_COLORS[choices[1]], clipPath: "polygon(100% 0, 100% 100%, 0 100%)" }} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PointDie({ face }: { face: number | null }) {
+  return (
+    <div className="text-center">
+      <p className="mb-2 text-xs font-black uppercase tracking-wide text-white/70">Poäng</p>
+      <div className="flex h-28 w-28 items-center justify-center rounded-[1.4rem] bg-white text-[#2a0f55] shadow-[0_8px_0_rgba(0,0,0,0.25)]">
+        {face === null ? <span className="text-5xl font-black">–</span> : face === 1 ? <span className="text-6xl font-black">1</span> : <span className="text-lg font-black text-[#2a0f55]">Blank</span>}
+      </div>
     </div>
   );
 }

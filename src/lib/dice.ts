@@ -2,9 +2,24 @@ export function rollDie(): number {
   return Math.floor(Math.random() * 6) + 1;
 }
 
-export function isPointRoll(face: number) {
-  return face >= 4;
+/** Three sides show 1 and three sides are blank. 1 means a point chance. */
+export function rollPointDie(): 0 | 1 {
+  return rollDie() <= 3 ? 1 : 0;
 }
+
+export function isPointRoll(face: number) {
+  return face === 1;
+}
+
+/** Category die sides 1-5 offer two categories. Side 6 is white and means any category. */
+export function categoryChoices(face: number): number[] {
+  if (face === 6) return [0, 1, 2, 3, 4];
+  const first = face - 1;
+  const second = face % 5;
+  return [first, second];
+}
+
+export const CATEGORY_COLORS = ["#f5c518", "#e21b3c", "#1368ce", "#1c1c1c", "#26890c"] as const;
 
 export function playDiceSound() {
   const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

@@ -4,6 +4,10 @@ import CreateTeams from "@/components/CreateTeams";
 import GameMenu from "@/components/GameMenu";
 import CapitalsGame from "@/components/CapitalsGame";
 import MigQuizGame from "@/components/MigQuizGame";
+import TwentyQuestionsGame from "@/components/TwentyQuestionsGame";
+import EstimateGame from "@/components/EstimateGame";
+import TruthLieGame from "@/components/TruthLieGame";
+import OddOneOutGame from "@/components/OddOneOutGame";
 import { clearSession, ensureDatabase, loadSession, saveSession } from "@/lib/gameDb";
 import type { GameScreen, Team } from "@/lib/types";
 
@@ -64,6 +68,10 @@ const Index = () => {
   const handleSelectGame = (gameType: string) => {
     if (gameType === "capitals") setGameState("capitals");
     if (gameType === "mig") setGameState("mig");
+    if (gameType === "twenty") setGameState("twenty");
+    if (gameType === "estimate") setGameState("estimate");
+    if (gameType === "truth") setGameState("truth");
+    if (gameType === "odd") setGameState("odd");
   };
 
   const handleBackToHome = () => {
@@ -136,6 +144,18 @@ const Index = () => {
 
     case "mig":
       return <MigQuizGame teams={teams} onHome={handleBackToMenu} />;
+
+    case "twenty":
+      return <TwentyQuestionsGame teams={teams} setTeams={setTeams} onHome={handleBackToMenu} />;
+
+    case "estimate":
+      return <EstimateGame teams={teams} setTeams={setTeams} onHome={handleBackToMenu} />;
+
+    case "truth":
+      return <TruthLieGame teams={teams} setTeams={setTeams} onHome={handleBackToMenu} />;
+
+    case "odd":
+      return <OddOneOutGame teams={teams} setTeams={setTeams} onHome={handleBackToMenu} />;
 
     default:
       return (
