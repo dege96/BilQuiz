@@ -1,21 +1,10 @@
-import { useState, useEffect } from "react";
-import { ArrowRight, Home, Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { toast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
-
-interface Team {
-  id: string;
-  name: string;
-  score: number;
-}
-
-interface Capital {
-  id: number;
-  country: string;
-  capital: string;
-}
+import { GameShell } from "@/components/GameShell";
+import { ScoreStrip } from "@/components/ScoreStrip";
+import { createGame, listCapitals, updateTeamScore } from "@/lib/gameDb";
+import type { Capital, Team } from "@/lib/types";
+import { teamColor } from "@/lib/teamColors";
 
 interface CapitalsGameProps {
   teams: Team[];
@@ -24,271 +13,204 @@ interface CapitalsGameProps {
   onHome: () => void;
 }
 
-const CapitalsGame = ({ teams, setTeams, onBack, onHome }: CapitalsGameProps) => {
+const QUESTIONS_PER_READER = 3;
+
+function pickCapital(capitals: Capital[], usedIds: Set<number>): { capital: Capital; usedIds: Set<number> } {
+  const unused = capitals.filter((item) => !usedIds.has(item.id));
+  const pool = unused.length > 0 ? unused : capitals;
+  const nextUsed = unused.length > 0 ? new Set(usedIds) : new Set<number>();
+  const capital = pool[Math.floor(Math.random() * pool.length)];
+  nextUsed.add(capital.id);
+  return { capital, usedIds: nextUsed };
+}
+
+const CapitalsGame = ({ teams, setTeams, onHome }: CapitalsGameProps) => {
   const [capitals, setCapitals] = useState<Capital[]>([]);
+  const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
   const [currentQuestion, setCurrentQuestion] = useState<Capital | null>(null);
   const [readerIndex, setReaderIndex] = useState(0);
-  const [gameId, setGameId] = useState<string>("");
+  const [gameId, setGameId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [questionCount, setQuestionCount] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [questionInTurn, setQuestionInTurn] = useState(1);
   const [showReaderAnnouncement, setShowReaderAnnouncement] = useState(true);
+  const [revealed, setRevealed] = useState(false);
 
-  // Load capitals and initialize game
-  useEffect(() => {
-    const initializeGame = async () => {
-      try {
-        // Load capitals from database
-        const { data: capitalsData, error: capitalsError } = await supabase
-          .from('capitals')
-          .select('*');
+  const currentReader = teams[readerIndex];
+  const readerColor = teamColor(readerIndex);
 
-        if (capitalsError) throw capitalsError;
-        
-        setCapitals(capitalsData || []);
-
-        // Create game session
-        const { data: gameData, error: gameError } = await supabase
-          .from('games')
-          .insert({ name: 'Huvudstäder' })
-          .select()
-          .single();
-
-        if (gameError) throw gameError;
-        
-        const newGameId = gameData.id;
-        setGameId(newGameId);
-
-        // Save teams to database
-        const teamsData = teams.map(team => ({
-          game_id: newGameId,
-          name: team.name,
-          score: team.score,
-        }));
-
-        const { error: teamsError } = await supabase
-          .from('teams')
-          .insert(teamsData);
-
-        if (teamsError) throw teamsError;
-
-        // Set first question
-        if (capitalsData && capitalsData.length > 0) {
-          const randomCapital = capitalsData[Math.floor(Math.random() * capitalsData.length)];
-          setCurrentQuestion(randomCapital);
-        }
-
-        setLoading(false);
-      } catch (error) {
-        console.error('Error initializing game:', error);
-        toast({
-          title: "Fel vid spelstart",
-          description: "Kunde inte ladda spelet. Försök igen.",
-          variant: "destructive",
-        });
-        setLoading(false);
-      }
-    };
-
-    // Only initialize once when game starts
-    if (!gameId) {
-      initializeGame();
+  const loadGame = async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const capitalsData = await listCapitals();
+      if (capitalsData.length === 0) throw new Error("Inga huvudstäder");
+      setCapitals(capitalsData);
+      const createdGameId = await createGame("Huvudstäder", teams);
+      setGameId(createdGameId);
+      const first = pickCapital(capitalsData, new Set());
+      setUsedIds(first.usedIds);
+      setCurrentQuestion(first.capital);
+      setLoading(false);
+    } catch (error) {
+      console.error("Kunde inte starta huvudstadsspelet", error);
+      setLoadError(true);
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    void loadGame();
+    // Start once when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const givePointToTeam = async (teamId: string) => {
-    const updatedTeams = teams.map(team => 
-      team.id === teamId 
-        ? { ...team, score: team.score + 1 }
-        : team
-    );
-    
-    setTeams(updatedTeams);
-
-    // Update score in database
-    const team = teams.find(t => t.id === teamId);
-    if (team && gameId) {
-      try {
-        const { error } = await supabase
-          .from('teams')
-          .update({ score: team.score + 1 })
-          .eq('game_id', gameId)
-          .eq('name', team.name);
-
-        if (error) throw error;
-
-        toast({
-          title: "Poäng till " + team.name + "!",
-          description: `${team.name} har nu ${team.score + 1} poäng`,
-        });
-      } catch (error) {
-        console.error('Error updating score:', error);
-      }
-    }
-
-    // Advance question counter and handle reader changes like nextQuestion
+  const advanceQuestion = (nextTeams: Team[]) => {
     if (capitals.length === 0) return;
-    
-    const newQuestionCount = questionCount + 1;
-    setQuestionCount(newQuestionCount);
-    
-    // Check if we need to change reader (every 3 questions)
-    if (newQuestionCount % 3 === 0) {
+
+    const picked = pickCapital(capitals, usedIds);
+    setUsedIds(picked.usedIds);
+    setCurrentQuestion(picked.capital);
+    setRevealed(false);
+    setTeams(nextTeams);
+
+    if (questionInTurn >= QUESTIONS_PER_READER) {
       setReaderIndex((prev) => (prev + 1) % teams.length);
+      setQuestionInTurn(1);
       setShowReaderAnnouncement(true);
       return;
     }
-    
-    // Get next random question
-    const randomCapital = capitals[Math.floor(Math.random() * capitals.length)];
-    setCurrentQuestion(randomCapital);
+
+    setQuestionInTurn((prev) => prev + 1);
   };
 
-  const nextQuestion = () => {
-    if (capitals.length === 0) return;
-    
-    const newQuestionCount = questionCount + 1;
-    setQuestionCount(newQuestionCount);
-    
-    // Check if we need to change reader (every 3 questions)
-    if (newQuestionCount % 3 === 0) {
-      setReaderIndex((prev) => (prev + 1) % teams.length);
-      setShowReaderAnnouncement(true);
-      return;
+  const awardPoint = async (teamId: string) => {
+    if (!revealed || teamId === currentReader?.id) return;
+    const team = teams.find((item) => item.id === teamId);
+    if (!team) return;
+
+    const nextScore = team.score + 1;
+    const updatedTeams = teams.map((item) => (item.id === teamId ? { ...item, score: nextScore } : item));
+    if (gameId) {
+      await updateTeamScore(gameId, team.name, nextScore);
     }
-    
-    // Get next random question
-    const randomCapital = capitals[Math.floor(Math.random() * capitals.length)];
-    setCurrentQuestion(randomCapital);
+    advanceQuestion(updatedTeams);
   };
 
-  const continueAfterAnnouncement = () => {
-    setShowReaderAnnouncement(false);
-    // Get next random question
-    const randomCapital = capitals[Math.floor(Math.random() * capitals.length)];
-    setCurrentQuestion(randomCapital);
+  const skipQuestion = () => {
+    advanceQuestion(teams);
   };
+
+  const readerHint = useMemo(
+    () => `Fråga ${questionInTurn} av ${QUESTIONS_PER_READER}`,
+    [questionInTurn],
+  );
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-primary via-primary-glow to-secondary flex items-center justify-center">
-        <Card className="p-8 bg-card/95 backdrop-blur-sm">
-          <div className="text-center">
-            <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-4"></div>
-            <p className="text-foreground">Laddar spelet...</p>
-          </div>
-        </Card>
-      </div>
+      <GameShell eyebrow="Huvudstäder" title="Startar" onBack={onHome}>
+        <div className="game-panel mt-10 text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#ffd54a] border-t-transparent" />
+          <p className="text-lg font-extrabold">Hämtar huvudstäder från databasen…</p>
+        </div>
+      </GameShell>
     );
   }
 
-  const currentReader = teams[readerIndex];
+  if (loadError || !currentQuestion || !currentReader) {
+    return (
+      <GameShell eyebrow="Huvudstäder" title="Kunde inte starta" onBack={onHome}>
+        <div className="game-panel mt-8 text-center">
+          <p className="text-lg font-extrabold">Databasen svarade inte.</p>
+          <Button onClick={() => void loadGame()} className="game-cta mt-4 bg-[#ffd54a] text-[#2a0f55] hover:bg-[#ffe27a]">
+            Försök igen
+          </Button>
+        </div>
+      </GameShell>
+    );
+  }
 
-  // Show reader announcement screen
   if (showReaderAnnouncement) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-primary via-primary-glow to-secondary p-4">
-        <div className="max-w-4xl mx-auto pt-8 flex items-center justify-center min-h-[80vh]">
-          <Card className="p-12 bg-card/95 backdrop-blur-sm shadow-2xl text-center">
-            <h2 className="text-5xl font-bold text-foreground mb-8">
-              {currentReader.name} är läsare
-            </h2>
-            <Button
-              onClick={continueAfterAnnouncement}
-              className="h-16 px-12 text-xl bg-gradient-to-r from-primary to-primary-glow hover:from-primary-glow hover:to-primary font-semibold"
-            >
-              Fortsätt
-            </Button>
-          </Card>
+      <div className={`flex min-h-dvh flex-col justify-between px-5 py-8 text-center ${readerColor.bg} ${readerColor.text}`}>
+        <p className="pt-8 text-sm font-black uppercase tracking-[0.24em] opacity-80">Ny läsare</p>
+        <div>
+          <p className="text-2xl font-extrabold opacity-80">Nu läser</p>
+          <h2 className="mt-2 text-6xl font-black leading-none">{currentReader.name}</h2>
+          <p className="mx-auto mt-4 max-w-xs text-lg font-bold opacity-90">
+            Läs upp landet. Visa huvudstaden först när laget har gissat.
+          </p>
         </div>
+        <Button
+          onClick={() => setShowReaderAnnouncement(false)}
+          className="game-cta bg-white text-[#2a0f55] hover:bg-white/90"
+        >
+          Visa frågan
+        </Button>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary via-primary-glow to-secondary p-4">
-      <div className="max-w-4xl mx-auto pt-8">
-        {/* Scoreboard */}
-        <Card className="p-4 mb-6 bg-card/95 backdrop-blur-sm shadow-lg">
-          <h3 className="text-xl font-bold text-center mb-4 text-foreground">Poäng</h3>
-          <div className="flex flex-wrap gap-3 justify-center">
-            {teams.map((team) => (
-              <div
-                key={team.id}
-                className={`px-4 py-2 rounded-lg border-2 relative ${
-                  team.id === currentReader.id
-                    ? 'bg-muted border-accent text-foreground'
-                    : 'bg-gradient-to-r from-muted to-muted/50 border-border text-foreground'
-                }`}
-              >
-                <div className="text-center">
-                  <div className="font-bold text-lg">{team.name}</div>
-                  <div className="flex items-center justify-center gap-2">
-                    <div className="text-2xl font-bold text-primary">{team.score}</div>
-                    <Button
-                      size="sm"
-                      onClick={() => givePointToTeam(team.id)}
-                      className="w-8 h-8 p-0 bg-gradient-to-r from-secondary to-secondary/80 hover:from-secondary/80 hover:to-secondary"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </Button>
-                  </div>
-                  {team.id === currentReader.id && (
-                    <div className="text-xs text-muted-foreground">LÄSARE</div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+    <GameShell eyebrow="Huvudstäder" title={readerHint} onBack={onHome}>
+      <ScoreStrip teams={teams} readerId={currentReader.id} />
 
-        {/* Current Reader */}
-        <Card className="p-4 mb-6 bg-gradient-to-r from-accent/20 to-accent/10 border-accent">
-          <div className="text-center">
-            <p className="text-lg text-foreground">
-              <strong>Läsare:</strong> {currentReader.name} 
-              <span className="text-muted-foreground ml-2">(kan ej få poäng denna runda)</span>
-            </p>
-          </div>
-        </Card>
+      <div className="game-panel flex flex-1 flex-col justify-center text-center">
+        <p className="text-sm font-black uppercase tracking-[0.2em] text-[#ffd54a]">Vilken huvudstad har</p>
+        <h2 className="mt-3 text-5xl font-black leading-tight">{currentQuestion.country}</h2>
 
-        {/* Question Card */}
-        {currentQuestion && (
-          <Card className="p-8 mb-6 bg-card/95 backdrop-blur-sm shadow-2xl text-center">
-            <div className="mb-6">
-              <h2 className="text-4xl font-bold text-foreground mb-2">
-                {currentQuestion.country}
-              </h2>
-              <div className="w-24 h-1 bg-gradient-to-r from-primary to-primary-glow mx-auto mb-4"></div>
-              <p className="text-2xl text-primary-glow font-semibold">
-                {currentQuestion.capital}
-              </p>
-            </div>
-          </Card>
+        {revealed ? (
+          <div className="mt-6 rounded-2xl bg-[#ffd54a] px-4 py-4 text-[#2a0f55]">
+            <p className="text-xs font-black uppercase tracking-[0.18em]">Svar</p>
+            <p className="text-4xl font-black">{currentQuestion.capital}</p>
+          </div>
+        ) : (
+          <Button
+            onClick={() => setRevealed(true)}
+            className="game-cta mt-8 bg-[#ffd54a] text-[#2a0f55] hover:bg-[#ffe27a]"
+          >
+            Visa svaret
+          </Button>
         )}
-
-        {/* Action Buttons */}
-        <Card className="p-6 bg-card/95 backdrop-blur-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Button
-              onClick={nextQuestion}
-              className="h-12 bg-gradient-to-r from-primary to-primary-glow hover:from-primary-glow hover:to-primary font-semibold"
-            >
-              <ArrowRight className="w-5 h-5 mr-2" />
-              Nästa fråga
-            </Button>
-            
-            <Button
-              variant="outline"
-              onClick={onHome}
-              className="h-12"
-            >
-              <Home className="w-5 h-5 mr-2" />
-              Hem
-            </Button>
-          </div>
-        </Card>
       </div>
-    </div>
+
+      {revealed ? (
+        <div className="mt-4 space-y-2">
+          <p className="text-center text-sm font-black uppercase tracking-wide text-white/70">Vem svarade rätt?</p>
+          <div className="grid grid-cols-2 gap-2">
+            {teams.map((team, index) => {
+              const color = teamColor(index);
+              const isReader = team.id === currentReader.id;
+              return (
+                <button
+                  key={team.id}
+                  type="button"
+                  disabled={isReader}
+                  onClick={() => void awardPoint(team.id)}
+                  className={`min-h-16 rounded-2xl px-3 py-3 text-left font-black shadow-md disabled:cursor-not-allowed ${
+                    isReader ? "bg-white/15 text-white ring-2 ring-white/70" : `${color.bg} ${color.text}`
+                  }`}
+                >
+                  <span className="block truncate text-lg">{team.name}</span>
+                  <span className="text-sm font-extrabold">{isReader ? "Läser nu" : "+1 poäng"}</span>
+                </button>
+              );
+            })}
+          </div>
+          <Button
+            variant="ghost"
+            onClick={skipQuestion}
+            className="h-12 w-full rounded-2xl bg-white/10 font-black text-white hover:bg-white/20 hover:text-white"
+          >
+            Ingen rätt
+          </Button>
+        </div>
+      ) : (
+        <p className="mt-4 text-center text-sm font-bold text-white/65">
+          {currentReader.name} läser. Håll skärmen så att de andra inte ser svaret.
+        </p>
+      )}
+    </GameShell>
   );
 };
 

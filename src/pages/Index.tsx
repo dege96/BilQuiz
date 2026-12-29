@@ -1,61 +1,110 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import HomePage from "@/components/HomePage";
 import CreateTeams from "@/components/CreateTeams";
 import GameMenu from "@/components/GameMenu";
 import CapitalsGame from "@/components/CapitalsGame";
 import PortableQuizGame from "@/components/PortableQuizGame";
-
-interface Team {
-  id: string;
-  name: string;
-  score: number;
-}
-
-type GameState = 'home' | 'teams' | 'menu' | 'capitals' | 'portable-quiz';
+import { clearSession, ensureDatabase, loadSession, saveSession } from "@/lib/gameDb";
+import type { GameScreen, Team } from "@/lib/types";
 
 const Index = () => {
-  const [gameState, setGameState] = useState<GameState>('home');
+  const [ready, setReady] = useState(false);
+  const [capitalCount, setCapitalCount] = useState(0);
+  const [gameState, setGameState] = useState<GameScreen>("home");
   const [teams, setTeams] = useState<Team[]>([]);
+  const [savedTeams, setSavedTeams] = useState<Team[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const boot = async () => {
+      const { capitalCount: count } = await ensureDatabase();
+      const session = await loadSession();
+      if (cancelled) return;
+      setCapitalCount(count);
+      if (session?.teams?.length) {
+        setSavedTeams(session.teams);
+      }
+      setReady(true);
+    };
+
+    void boot();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (teams.length === 0 && gameState === "home") return;
+    void saveSession(teams, gameState);
+    setSavedTeams(teams);
+  }, [teams, gameState, ready]);
 
   const handleStartGame = () => {
-    setGameState('teams');
+    setTeams([]);
+    setGameState("teams");
+    void clearSession();
+  };
+
+  const handleContinue = () => {
+    if (savedTeams.length < 2) {
+      setGameState("teams");
+      setTeams(savedTeams);
+      return;
+    }
+    setTeams(savedTeams);
+    setGameState("menu");
   };
 
   const handleTeamsContinue = () => {
-    setGameState('menu');
+    setGameState("menu");
   };
 
   const handleSelectGame = (gameType: string) => {
-    if (gameType === 'capitals') {
-      setGameState('capitals');
-    }
-    if (gameType === 'portable-quiz') {
-      setGameState('portable-quiz');
-    }
+    if (gameType === "capitals") setGameState("capitals");
+    if (gameType === "portable-quiz") setGameState("portable-quiz");
   };
 
   const handleBackToHome = () => {
-    setGameState('home');
-    setTeams([]);
+    setGameState("home");
   };
 
   const handleBackToTeams = () => {
-    setGameState('teams');
+    setGameState("teams");
   };
 
   const handleBackToMenu = () => {
-    setGameState('menu');
+    setGameState("menu");
   };
 
   const handleResetScores = () => {
-    setTeams((prev) => prev.map((t) => ({ ...t, score: 0 })));
+    setTeams((prev) => prev.map((team) => ({ ...team, score: 0 })));
   };
 
+  if (!ready) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#2a0f55] text-white">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#ffd54a] border-t-transparent" />
+          <p className="font-extrabold">Öppnar databasen…</p>
+        </div>
+      </div>
+    );
+  }
+
   switch (gameState) {
-    case 'home':
-      return <HomePage onStartGame={handleStartGame} />;
-    
-    case 'teams':
+    case "home":
+      return (
+        <HomePage
+          capitalCount={capitalCount}
+          canContinue={savedTeams.length > 0}
+          onStartGame={handleStartGame}
+          onContinue={handleContinue}
+        />
+      );
+
+    case "teams":
       return (
         <CreateTeams
           teams={teams}
@@ -64,8 +113,8 @@ const Index = () => {
           onBack={handleBackToHome}
         />
       );
-    
-    case 'menu':
+
+    case "menu":
       return (
         <GameMenu
           teams={teams}
@@ -74,8 +123,8 @@ const Index = () => {
           onResetScores={handleResetScores}
         />
       );
-    
-    case 'capitals':
+
+    case "capitals":
       return (
         <CapitalsGame
           teams={teams}
@@ -85,7 +134,7 @@ const Index = () => {
         />
       );
 
-    case 'portable-quiz':
+    case "portable-quiz":
       return (
         <PortableQuizGame
           teams={teams}
@@ -94,9 +143,16 @@ const Index = () => {
           onHome={handleBackToMenu}
         />
       );
-    
+
     default:
-      return <HomePage onStartGame={handleStartGame} />;
+      return (
+        <HomePage
+          capitalCount={capitalCount}
+          canContinue={savedTeams.length > 0}
+          onStartGame={handleStartGame}
+          onContinue={handleContinue}
+        />
+      );
   }
 };
 
