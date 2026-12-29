@@ -27,7 +27,7 @@ export function Toaster() {
           </Toast>
         )
       })}
-      <ToastViewport />
+      <ToastViewport className="top-20 sm:top-auto" />
     </ToastProvider>
   )
 }

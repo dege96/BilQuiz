@@ -1,15 +1,10 @@
 import { useState } from "react";
-import { Plus, Trash2, Users, ArrowRight } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { toast } from "@/hooks/use-toast";
-
-interface Team {
-  id: string;
-  name: string;
-  score: number;
-}
+import { GameShell } from "@/components/GameShell";
+import type { Team } from "@/lib/types";
+import { teamColor } from "@/lib/teamColors";
 
 interface CreateTeamsProps {
   teams: Team[];
@@ -20,135 +15,138 @@ interface CreateTeamsProps {
 
 const CreateTeams = ({ teams, setTeams, onContinue, onBack }: CreateTeamsProps) => {
   const [teamName, setTeamName] = useState("");
+  const [error, setError] = useState("");
 
   const addTeam = () => {
-    if (!teamName.trim()) {
-      toast({
-        title: "Ogiltigt lagnamn",
-        description: "Vänligen ange ett lagnamn",
-        variant: "destructive",
-      });
+    const name = teamName.trim();
+    if (!name) {
+      setError("Skriv ett lagnamn innan du lägger till laget.");
       return;
     }
 
-    if (teams.some(team => team.name.toLowerCase() === teamName.toLowerCase())) {
-      toast({
-        title: "Lagnamnet finns redan",
-        description: "Välj ett annat lagnamn",
-        variant: "destructive",
-      });
+    if (teams.some((team) => team.name.toLowerCase() === name.toLowerCase())) {
+      setError("Namnet är upptaget. Välj ett annat lagnamn.");
       return;
     }
 
-    const newTeam: Team = {
-      id: Date.now().toString(),
-      name: teamName.trim(),
-      score: 0,
-    };
+    if (teams.length >= 6) {
+      setError("Max sex lag. Fler lag blir svårt att läsa upp i bilen.");
+      return;
+    }
 
-    setTeams([...teams, newTeam]);
+    setTeams([
+      ...teams,
+      {
+        id: crypto.randomUUID(),
+        name,
+        score: 0,
+      },
+    ]);
     setTeamName("");
-    
-    toast({
-      title: "Lag tillagt!",
-      description: `${newTeam.name} har lagts till`,
-    });
+    setError("");
   };
 
   const removeTeam = (id: string) => {
-    setTeams(teams.filter(team => team.id !== id));
+    setTeams(teams.filter((team) => team.id !== id));
   };
 
   const canContinue = teams.length >= 2;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary via-primary-glow to-secondary p-4">
-      <div className="max-w-2xl mx-auto pt-8">
-        <Card className="p-6 bg-card/95 backdrop-blur-sm shadow-2xl">
-          <div className="text-center mb-8">
-            <div className="mx-auto w-16 h-16 bg-gradient-to-br from-secondary to-accent rounded-full flex items-center justify-center mb-4 shadow-lg">
-              <Users className="w-8 h-8 text-white" />
+    <GameShell
+      eyebrow="Steg 1"
+      title="Skapa lag"
+      onBack={onBack}
+      footer={
+        <Button
+          onClick={onContinue}
+          disabled={!canContinue}
+          className="game-cta bg-[#ffd54a] text-[#2a0f55] hover:bg-[#ffe27a] disabled:opacity-40"
+        >
+          Fortsätt till spelen
+        </Button>
+      }
+    >
+      <p className="mb-4 text-center text-base font-bold text-white/75">
+        Lägg till minst två lag. Varje lag läser i tur och ordning.
+      </p>
+
+      <form
+        className="mb-4 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          addTeam();
+        }}
+      >
+        <Input
+          placeholder="Lagnamn"
+          value={teamName}
+          onChange={(event) => {
+            setTeamName(event.target.value);
+            if (error) setError("");
+          }}
+          maxLength={18}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "team-name-error" : undefined}
+          className="h-14 rounded-2xl border-0 bg-white text-lg font-extrabold text-[#2a0f55] placeholder:text-[#2a0f55]/40"
+        />
+        <Button
+          type="submit"
+          className="h-14 rounded-2xl bg-[#26890c] px-4 text-base font-black text-white hover:bg-[#2ea010]"
+        >
+          <Plus className="h-5 w-5" />
+          Lägg till
+        </Button>
+      </form>
+
+      {error ? (
+        <p id="team-name-error" role="alert" className="mb-4 rounded-2xl bg-[#e21b3c] px-4 py-3 text-center text-sm font-extrabold text-white">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="space-y-3">
+        {teams.map((team, index) => {
+          const color = teamColor(index);
+          return (
+            <div
+              key={team.id}
+              className={`flex items-center justify-between rounded-2xl px-4 py-3 shadow-lg ${color.bg} ${color.text}`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/20 text-lg font-black">
+                  {index + 1}
+                </span>
+                <span className="text-xl font-black">{team.name}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => removeTeam(team.id)}
+                aria-label={`Ta bort ${team.name}`}
+                className="h-11 w-11 rounded-xl bg-black/15 text-inherit hover:bg-black/25 hover:text-inherit"
+              >
+                <Trash2 className="h-5 w-5" />
+              </Button>
             </div>
-            <h1 className="text-3xl font-bold text-foreground mb-2">Skapa Lag</h1>
-            <p className="text-muted-foreground">Lägg till minst 2 lag för att spela</p>
-          </div>
-
-          {/* Add Team Form */}
-          <div className="flex gap-3 mb-8">
-            <Input
-              placeholder="Ange lagnamn..."
-              value={teamName}
-              onChange={(e) => setTeamName(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && addTeam()}
-              className="flex-1 h-12 text-lg"
-            />
-            <Button
-              onClick={addTeam}
-              className="h-12 px-6 bg-gradient-to-r from-accent to-accent/80 hover:from-accent/80 hover:to-accent"
-            >
-              <Plus className="w-5 h-5 mr-2" />
-              Lägg till
-            </Button>
-          </div>
-
-          {/* Teams List */}
-          <div className="space-y-3 mb-8">
-            {teams.map((team, index) => (
-              <Card key={team.id} className="p-4 bg-gradient-to-r from-muted to-muted/50 border-0">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-white font-bold text-sm">
-                      {index + 1}
-                    </div>
-                    <span className="font-semibold text-lg text-foreground">{team.name}</span>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => removeTeam(team.id)}
-                    className="text-destructive border-destructive hover:bg-destructive hover:text-destructive-foreground"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-
-          {teams.length === 0 && (
-            <div className="text-center py-8 text-muted-foreground">
-              <Users className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>Inga lag tillagda än</p>
-            </div>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex gap-3">
-            <Button
-              variant="outline"
-              onClick={onBack}
-              className="flex-1 h-12"
-            >
-              Tillbaka
-            </Button>
-            <Button
-              onClick={onContinue}
-              disabled={!canContinue}
-              className="flex-1 h-12 bg-gradient-to-r from-primary to-primary-glow hover:from-primary-glow hover:to-primary disabled:opacity-50"
-            >
-              Fortsätt
-              <ArrowRight className="w-5 h-5 ml-2" />
-            </Button>
-          </div>
-
-          {!canContinue && teams.length > 0 && (
-            <p className="text-center text-sm text-muted-foreground mt-3">
-              Lägg till minst {2 - teams.length} till lag för att fortsätta
-            </p>
-          )}
-        </Card>
+          );
+        })}
       </div>
-    </div>
+
+      {teams.length === 0 ? (
+        <div className="game-panel mt-2 text-center">
+          <p className="text-lg font-extrabold">Inga lag än</p>
+          <p className="mt-1 font-bold text-white/70">Skriv ett namn och tryck på Lägg till.</p>
+        </div>
+      ) : null}
+
+      {!canContinue && teams.length > 0 ? (
+        <p className="mt-4 text-center text-sm font-bold text-white/70">
+          Ett lag till behövs innan ni kan börja.
+        </p>
+      ) : null}
+    </GameShell>
   );
 };
 
