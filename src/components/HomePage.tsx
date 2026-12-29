@@ -29,7 +29,7 @@ const HomePage = ({ capitalCount, canContinue, onStartGame, onContinue }: HomePa
             <p className="text-xs font-extrabold uppercase tracking-wide text-white/70">Huvudstäder</p>
           </div>
           <div className="rounded-2xl bg-white/10 px-2 py-3 ring-1 ring-white/10">
-            <p className="text-2xl font-black text-[#ffd54a]">2</p>
+            <p className="text-2xl font-black text-[#ffd54a]">6</p>
             <p className="text-xs font-extrabold uppercase tracking-wide text-white/70">Spel</p>
           </div>
           <div className="rounded-2xl bg-white/10 px-2 py-3 ring-1 ring-white/10">

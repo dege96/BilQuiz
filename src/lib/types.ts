@@ -10,7 +10,16 @@ export interface Capital {
   capital: string;
 }
 
-export type GameScreen = "home" | "teams" | "menu" | "capitals" | "mig";
+export type GameScreen =
+  | "home"
+  | "teams"
+  | "menu"
+  | "capitals"
+  | "mig"
+  | "twenty"
+  | "estimate"
+  | "truth"
+  | "odd";
 
 export interface SavedSession {
   teams: Team[];
