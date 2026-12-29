@@ -5,7 +5,7 @@ Lagquiz för bilresan. Ett lag läser frågan, de andra gissar.
 ## Spel
 
 - **Huvudstäder** – landet visas, läsaren tar fram huvudstaden och ger poäng.
-- **Allmänt quiz** – fem frågor per läsare.
+- **Tärningsquiz** – två tärningar väljer kategori och poängchans. Först med alla fem kategorier vinner. Frågor kan läsas upp på svenska.
 
 ## Databas
 

@@ -3,7 +3,7 @@ import HomePage from "@/components/HomePage";
 import CreateTeams from "@/components/CreateTeams";
 import GameMenu from "@/components/GameMenu";
 import CapitalsGame from "@/components/CapitalsGame";
-import PortableQuizGame from "@/components/PortableQuizGame";
+import MigQuizGame from "@/components/MigQuizGame";
 import { clearSession, ensureDatabase, loadSession, saveSession } from "@/lib/gameDb";
 import type { GameScreen, Team } from "@/lib/types";
 
@@ -63,7 +63,7 @@ const Index = () => {
 
   const handleSelectGame = (gameType: string) => {
     if (gameType === "capitals") setGameState("capitals");
-    if (gameType === "portable-quiz") setGameState("portable-quiz");
+    if (gameType === "mig") setGameState("mig");
   };
 
   const handleBackToHome = () => {
@@ -134,15 +134,8 @@ const Index = () => {
         />
       );
 
-    case "portable-quiz":
-      return (
-        <PortableQuizGame
-          teams={teams}
-          setTeams={setTeams}
-          onBack={handleBackToMenu}
-          onHome={handleBackToMenu}
-        />
-      );
+    case "mig":
+      return <MigQuizGame teams={teams} onHome={handleBackToMenu} />;
 
     default:
       return (
